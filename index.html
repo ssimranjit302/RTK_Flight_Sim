@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Drone Flight Simulation</title>
+    <style>
+        :root {
+            --primary: #0ea5e9;
+            --bg-color: #0f172a;
+            --panel-bg: rgba(15, 23, 42, 0.75);
+            --text: #f8fafc;
+        }
+        
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            color: var(--text);
+        }
+
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+
+        /* Premium UI Overlay */
+        .ui-panel {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+            padding: 20px 30px;
+            width: 90%;
+            max-width: 800px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            z-index: 10;
+        }
+
+        .telemetry-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .telemetry-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .telemetry-label {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #94a3b8;
+            margin-bottom: 4px;
+        }
+
+        .telemetry-value {
+            font-size: 24px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .telemetry-value span {
+            font-size: 14px;
+            color: #94a3b8;
+            font-weight: 400;
+        }
+
+        .controls-row {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            width: 100%;
+        }
+
+        .btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: white;
+            padding: 8px 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.2s;
+        }
+
+        .btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .btn.active {
+            background: var(--primary);
+            border-color: var(--primary);
+        }
+
+        #time-slider {
+            flex-grow: 1;
+            -webkit-appearance: none;
+            background: rgba(255, 255, 255, 0.1);
+            height: 6px;
+            border-radius: 3px;
+            outline: none;
+        }
+
+        #time-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--primary);
+            cursor: pointer;
+            box-shadow: 0 0 10px var(--primary);
+        }
+
+        .header {
+            position: absolute;
+            top: 30px;
+            left: 30px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            padding: 15px 25px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .header h1 {
+            margin: 0;
+            font-size: 18px;
+            font-weight: 600;
+        }
+        
+        .header p {
+            margin: 4px 0 0 0;
+            font-size: 12px;
+            color: #94a3b8;
+        }
+
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 24px;
+            font-weight: 300;
+            color: var(--primary);
+        }
+
+        #phase-indicator {
+            color: var(--primary);
+            font-weight: 600;
+            font-size: 14px;
+            margin-top: 5px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="loading" class="loading">Loading Telemetry Data...</div>
+    
+    <div class="header">
+        <h1>Flight Telemetry Simulation</h1>
+        <p>July 9, 2026 • DroneMarkI</p>
+        <div id="phase-indicator">Ground Idle</div>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <div class="ui-panel">
+        <div class="telemetry-row">
+            <div class="telemetry-item">
+                <div class="telemetry-label">Time Elapsed</div>
+                <div class="telemetry-value" id="val-time">00:00</div>
+            </div>
+            <div class="telemetry-item">
+                <div class="telemetry-label">Altitude (AGL)</div>
+                <div class="telemetry-value" id="val-alt">0.00 <span>m</span></div>
+            </div>
+            <div class="telemetry-item">
+                <div class="telemetry-label">Speed</div>
+                <div class="telemetry-value" id="val-speed">0.00 <span>m/s</span></div>
+            </div>
+            <div class="telemetry-item">
+                <div class="telemetry-label">Distance from Launch</div>
+                <div class="telemetry-value" id="val-dist">0.00 <span>m</span></div>
+            </div>
+        </div>
+
+        <div class="controls-row">
+            <button class="btn" id="btn-play">Pause</button>
+            <input type="range" id="time-slider" min="0" max="100" value="0">
+            <button class="btn speed-btn active" data-speed="1">1x</button>
+            <button class="btn speed-btn" data-speed="10">10x</button>
+            <button class="btn speed-btn" data-speed="50">50x</button>
+        </div>
+    </div>
+
+    <!-- Import Map for Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { Line2 } from 'three/addons/lines/Line2.js';
+        import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+        import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+
+        // State variables
+        let flightData = [];
+        let isPlaying = true;
+        let playbackSpeed = 1;
+        let currentTime = 0;
+        let maxTime = 0;
+        let lastFrameTime = performance.now();
+
+        // DOM Elements
+        const slider = document.getElementById('time-slider');
+        const btnPlay = document.getElementById('btn-play');
+        const speedBtns = document.querySelectorAll('.speed-btn');
+        const valTime = document.getElementById('val-time');
+        const valAlt = document.getElementById('val-alt');
+        const valSpeed = document.getElementById('val-speed');
+        const valDist = document.getElementById('val-dist');
+        const phaseIndicator = document.getElementById('phase-indicator');
+        const loading = document.getElementById('loading');
+
+        // Setup Three.js Scene
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x0f172a, 0.002);
+
+        // Camera
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(-30, 40, 50);
+
+        // Renderer
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        container.appendChild(renderer.domElement);
+
+        // Controls
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.maxPolarAngle = Math.PI / 2 + 0.1; // Don't allow going too far below ground
+
+        // Lights
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+        scene.add(ambientLight);
+        
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(50, 100, 20);
+        scene.add(dirLight);
+
+        // Ground Grid
+        const gridHelper = new THREE.GridHelper(200, 40, 0x0ea5e9, 0x1e293b);
+        gridHelper.position.y = 0;
+        scene.add(gridHelper);
+
+        // Ground Plane (subtle)
+        const planeGeo = new THREE.PlaneGeometry(200, 200);
+        const planeMat = new THREE.MeshBasicMaterial({ 
+            color: 0x0f172a, 
+            transparent: true, 
+            opacity: 0.8,
+            depthWrite: false
+        });
+        const plane = new THREE.Mesh(planeGeo, planeMat);
+        plane.rotation.x = -Math.PI / 2;
+        scene.add(plane);
+
+        // Drone Mesh (Simple geometric drone)
+        const droneGroup = new THREE.Group();
+        
+        // Body
+        const bodyGeo = new THREE.BoxGeometry(1.2, 0.4, 1.2);
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.5 });
+        const body = new THREE.Mesh(bodyGeo, bodyMat);
+        droneGroup.add(body);
+
+        // Indicator Light
+        const lightGeo = new THREE.SphereGeometry(0.2, 16, 16);
+        const lightMat = new THREE.MeshBasicMaterial({ color: 0x0ea5e9 });
+        const droneLight = new THREE.Mesh(lightGeo, lightMat);
+        droneLight.position.y = 0.3;
+        droneGroup.add(droneLight);
+
+        // Point light following drone
+        const pointLight = new THREE.PointLight(0x0ea5e9, 2, 15);
+        droneGroup.add(pointLight);
+
+        scene.add(droneGroup);
+
+        // Load Data
+        fetch('flight_path.json')
+            .then(res => res.json())
+            .then(data => {
+                flightData = data;
+                loading.style.display = 'none';
+                initSimulation();
+            })
+            .catch(err => {
+                loading.innerText = 'Error loading flight data.';
+                console.error(err);
+            });
+
+        function initSimulation() {
+            maxTime = flightData[flightData.length - 1].t;
+            slider.max = maxTime;
+
+            // Draw Flight Path Line
+            const positions = [];
+            flightData.forEach(pt => {
+                // Map X, Z, Y (Three.js uses Y as Up, our data uses Z as Up)
+                positions.push(pt.x, pt.z, -pt.y); // Negative Y because of coordinate system handness
+            });
+
+            const geometry = new LineGeometry();
+            geometry.setPositions(positions);
+
+            const material = new LineMaterial({
+                color: 0x0ea5e9,
+                linewidth: 3, // pixels
+                resolution: new THREE.Vector2(window.innerWidth, window.innerHeight),
+                dashed: false,
+                transparent: true,
+                opacity: 0.6
+            });
+
+            const pathLine = new Line2(geometry, material);
+            pathLine.computeLineDistances();
+            scene.add(pathLine);
+
+            // Handle Resize for Line Material
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                material.resolution.set(window.innerWidth, window.innerHeight);
+            });
+
+            // Start animation loop
+            animate();
+        }
+
+        function formatTime(seconds) {
+            const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+            const s = Math.floor(seconds % 60).toString().padStart(2, '0');
+            return `${m}:${s}`;
+        }
+
+        function determinePhase(t, speed, alt) {
+            if (alt < 1.0) return "Ground Idle";
+            if (speed > 0.4) return "Horizontal Flight";
+            return "Stable Hover";
+        }
+
+        function updateTelemetry(pt) {
+            valTime.innerText = formatTime(pt.t);
+            valAlt.innerHTML = `${pt.z.toFixed(1)} <span>m</span>`;
+            valSpeed.innerHTML = `${pt.speed.toFixed(1)} <span>m/s</span>`;
+            
+            // Calc dist from 0,0
+            const dist = Math.sqrt(pt.x*pt.x + pt.y*pt.y);
+            valDist.innerHTML = `${dist.toFixed(1)} <span>m</span>`;
+
+            phaseIndicator.innerText = determinePhase(pt.t, pt.speed, pt.z);
+        }
+
+        function updateDronePosition() {
+            if (flightData.length === 0) return;
+
+            // Find current data point based on currentTime
+            // Using a simple linear search since data is small, could use binary search
+            let currentPt = flightData[0];
+            let nextPt = flightData[flightData.length - 1];
+            let idx = 0;
+
+            for (let i = 0; i < flightData.length - 1; i++) {
+                if (flightData[i].t <= currentTime && flightData[i+1].t >= currentTime) {
+                    currentPt = flightData[i];
+                    nextPt = flightData[i+1];
+                    idx = i;
+                    break;
+                }
+            }
+
+            // Interpolate for smooth animation
+            const timeDiff = nextPt.t - currentPt.t;
+            let ratio = 0;
+            if (timeDiff > 0) {
+                ratio = (currentTime - currentPt.t) / timeDiff;
+            }
+
+            const x = currentPt.x + (nextPt.x - currentPt.x) * ratio;
+            const z = currentPt.z + (nextPt.z - currentPt.z) * ratio; // Up
+            const y = -(currentPt.y + (nextPt.y - currentPt.y) * ratio); // Three.js Z axis (depth)
+
+            droneGroup.position.set(x, z, y);
+
+            // Point camera at drone occasionally or smoothly
+            // controls.target.lerp(new THREE.Vector3(x, z, y), 0.05);
+
+            // Update UI
+            updateTelemetry(currentPt);
+            slider.value = currentTime;
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const now = performance.now();
+            const dt = (now - lastFrameTime) / 1000; // seconds
+            lastFrameTime = now;
+
+            if (isPlaying && flightData.length > 0) {
+                currentTime += dt * playbackSpeed;
+                if (currentTime > maxTime) {
+                    currentTime = maxTime;
+                    isPlaying = false;
+                    btnPlay.innerText = "Play";
+                }
+                updateDronePosition();
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // Event Listeners
+        btnPlay.addEventListener('click', () => {
+            isPlaying = !isPlaying;
+            btnPlay.innerText = isPlaying ? "Pause" : "Play";
+            
+            // Restart if at end
+            if (isPlaying && currentTime >= maxTime) {
+                currentTime = 0;
+            }
+        });
+
+        slider.addEventListener('input', (e) => {
+            currentTime = parseFloat(e.target.value);
+            updateDronePosition();
+        });
+
+        speedBtns.forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                speedBtns.forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                playbackSpeed = parseFloat(btn.dataset.speed);
+            });
+        });
+    </script>
+</body>
+</html>
